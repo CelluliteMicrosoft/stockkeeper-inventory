@@ -1,56 +1,44 @@
 # StockKeeper: Inventory & Stock Management (ITE 109 Final Project)
 
-CRUD web app (Node.js + vanilla HTML/CSS/JS) that runs on `localhost` and consumes a third-party
-products REST API. Zero npm dependencies.
+A CRUD web app (Node.js + HTML/CSS/JavaScript) that runs on `localhost` and uses the
+**DummyJSON Products API** (https://dummyjson.com/products) for all its data.
 
 ## Requirements
 - Node.js 18 or newer (`node -v`)
-- Postman (to test the API)
+- Postman
 
 ## Run on localhost
 ```bash
-cd inventory-app
-npm start            # no npm install needed
+npm start
 ```
-Open **http://localhost:3000**.
+Open **http://localhost:3000**. No `npm install` is needed. The header shows **API CONNECTED** when the data loaded from the API.
 
-Windows PowerShell options: `$env:PORT=4000; npm start` · `$env:API_BASE_URL="https://other.api/products"; npm start`
-macOS/Linux: `PORT=4000 npm start` · `API_BASE_URL=https://other.api/products npm start`
+Optional: `PORT=4000 npm start` (Mac/Linux) or `$env:PORT=4000; npm start` (PowerShell) to change the port.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `PORT` | `3000` | Local port |
-| `API_BASE_URL` | `https://dupermall.com/products` | Third-party API |
-| `USE_MOCK` | off | `1` = skip the API and use built-in demo data |
-
-If the API is unreachable or returns an unusable list, the server switches to demo data and the
-header chip shows **"Demo data (API unreachable)"**. With a working API it shows **"Live third-party API"**.
-
-## How the app is built
+## Files
 ```
-server.js          static server + proxy to the API (avoids browser CORS, adds demo fallback)
-public/index.html  page, summary cards, table, add/edit dialog
-public/app.js      CRUD calls, validation, field mapping (FIELD_MAP), rendering
-public/style.css   styles
-postman/           Postman collection with all 6 requests + status tests
-API_DATA_MAPPING.md  field mapping table (export to PDF for submission)
+server.js           serves the page and forwards /api/products requests to DummyJSON
+public/index.html   page layout, summary readout, table, add/edit form
+public/app.js       CRUD calls, validation, field mapping, rendering
+public/style.css    styles
+postman/            Postman collection (6 requests with tests)
+API_DATA_MAPPING.md field mapping table
 ```
 
 ## Test the 4 CRUD operations
-1. **Read**: page loads; cards show Total Unique Items, Total Stock Units, Low Stock Alerts (≤ 5). Type in Search or pick a Category.
-2. **Create**: *Add item*. Submit empty/negative/decimal-stock values to see inline errors. Then add a valid item: it appears in the table and a success toast shows.
-3. **Update**: *Edit* an item and save; use `−` / `+` to adjust stock (a row at ≤ 5 gets the *Low stock* badge, at 0 *Out of stock*).
-4. **Delete**: *Delete* → confirm prompt → row disappears.
-5. **Errors**: stop the server (Ctrl+C) and click an action: a red toast shows instead of a crash.
+1. **Read:** the table loads from `GET /products?limit=0`. Use Search, the Category filter, and the Low / Out filters.
+2. **Create:** "New item". Empty names, negative prices or decimal stock show inline errors. A valid item is sent with `POST /products/add`.
+3. **Update:** "Edit" sends `PUT /products/{id}`. The `−` / `+` buttons send `PATCH /products/{id}`.
+4. **Delete:** "Delete", confirm, then `DELETE /products/{id}`.
+
+DummyJSON only **simulates** writes: it answers success but does not store the change. The app updates its own list after each successful response, so changes stay visible until you reload the page.
 
 ## Test in Postman
-1. Postman → **Import** → `postman/StockKeeper.postman_collection.json`.
-2. Collection variables: `apiBase` (real API URL), `id` (an existing product id).
-3. Send each request; the **Test Results** tab checks the status code. Note the real JSON field names and update `FIELD_MAP` in `public/app.js` and `API_DATA_MAPPING.md` if they differ.
-4. To test through the local app instead, set `apiBase` to `http://localhost:3000/api/products`.
+1. **Import** `postman/StockKeeper.postman_collection.json`.
+2. Variables: `apiBase` (`https://dummyjson.com/products`) and `id` (an existing product id, e.g. `1`).
+3. Send each request. The **Test Results** tab checks the status code and response.
 
-## Submission checklist (from the activity design)
-- `Groupnumber_SourceCode.link`: repository link
-- `Groupnumber_Presentation.pdf` / `.pptx`: purpose, stack, API and why, data mapping, roles, live demo
+## Submission (from the activity design)
+- `Groupnumber_SourceCode.link`: the repository link
+- `Groupnumber_Presentation.pdf` / `.pptx`
 - `Groupnumber_API_DataMapping.pdf`: export of `API_DATA_MAPPING.md`
-- 3 to 4 members, each with a stated role, and each able to use Postman and explain the code

@@ -17,15 +17,14 @@
 const BASE = '/api/products';
 const LOW_STOCK = 5; // stock <= 5 counts as low
 
-/* ---------- DATA MAPPING: API JSON field <-> app field ----------
- * The first candidate found in the API response wins when reading, and the same key is reused
- * when writing. If your API uses different names, edit ONLY this table.
- * A dotted path ("rating.count") means a nested JSON field. */
+/* ---------- DATA MAPPING: app field <-> DummyJSON field ----------
+ * name -> title | category -> category | price -> price | stock -> stock
+ * If the API ever uses other names, change only this table. */
 const FIELD_MAP = {
-  name:     ['title', 'name', 'product_name'],
-  category: ['category', 'type'],
-  price:    ['price', 'unit_price'],
-  stock:    ['stock', 'quantity', 'inventory', 'rating.count'],
+  name:     ['title'],
+  category: ['category'],
+  price:    ['price'],
+  stock:    ['stock'],
 };
 const writeKeys = { name: 'title', category: 'category', price: 'price', stock: 'stock' };
 
@@ -98,11 +97,10 @@ function toast(msg, kind = 'info') {
 let pending = 0; // number of in-flight requests drives the loading bar
 const busy = (d) => { pending += d; $('loadbar').hidden = pending === 0; };
 
-function setSource(src) {
-  if (!src) return;
+function setSource(ok) {
   const chip = $('source');
-  chip.className = `source ${src === 'mock' ? 'demo' : 'live'}`;
-  chip.lastElementChild.textContent = src === 'mock' ? 'DEMO DATA: API unreachable' : 'LIVE API';
+  chip.className = `source ${ok ? 'live' : 'err'}`;
+  chip.lastElementChild.textContent = ok ? 'API CONNECTED' : 'API ERROR';
 }
 
 class ApiError extends Error {
@@ -123,8 +121,8 @@ async function api(method, path = '', body) {
     } catch {
       throw new ApiError('Cannot reach the local server. Is "npm start" running?', 0);
     }
-    setSource(res.headers.get('X-Data-Source'));
     const text = await res.text();
+    if (res.status === 502) throw new ApiError('Cannot reach the third-party API. Check your internet connection.', 502);
     if (!res.ok) throw new ApiError(`${method} failed: API responded ${res.status} ${res.statusText}`.trim(), res.status);
     try { return text ? JSON.parse(text) : null; } catch { return null; }
   } finally {
@@ -154,9 +152,11 @@ async function loadItems() {
     const list = extractList(await api('GET'));
     if (list[0]) detectKeys(list[0]);
     items = list.map(fromApi);
+    setSource(true);
     toast(`Loaded ${items.length} items.`, 'ok');
   } catch (e) {
     items = [];
+    setSource(false);
     toast(e.message, 'err');
   }
   render();

@@ -1,39 +1,33 @@
-# API Data Mapping: StockKeeper ↔ Third-Party Products API
+# API Data Mapping: StockKeeper ↔ DummyJSON Products API
 
-Base URL: `https://dupermall.com/products`  (configurable with `API_BASE_URL`)
-
-> **Verify in Postman first.** Run the Postman collection in `postman/` and confirm the real
-> field names below. If they differ, change only `FIELD_MAP` at the top of `public/app.js`.
-> The "API JSON field" column lists the names the app tries, in order (first match wins).
+Base URL: `https://dummyjson.com/products`
 
 ## Field mapping
 
-| Application UI field (form input / table column) | API JSON field (read / write) | Data type | Required | Description / transformation |
+| Application UI field (form input / table column) | API JSON field | Data type | Required | Description / transformation |
 |---|---|---|---|---|
-| **ID** (table column, read-only) | `id` | number | Auto | Assigned by the API. If a simulated POST returns an id that already exists, the app assigns `max(id)+1` locally. |
-| **Item name** (input + column) | `title` → `name` → `product_name` | string | Required | Trimmed. Not empty, max 80 characters. |
-| **Category** (input + column + filter) | `category` → `type` | string | Required | Trimmed, not empty. If the API returns an object (`{slug, name}`) the app uses `.name`. |
-| **Unit price** (input + column) | `price` → `unit_price` | number (decimal) | Required | Must be a number ≥ 0. Shown as USD currency. |
-| **Stock quantity** (input + column) | `stock` → `quantity` → `inventory` → `rating.count` | integer | Required | Whole number ≥ 0. If the API has only a nested count such as `rating.count`, that value is used as stock (read from and written back to the same nested path). |
-| **Low stock badge** (column) | none (UI only) | derived | n/a | `stock <= 5` shows "Low stock"; `stock = 0` shows "Out of stock". Never sent to the API. |
-| **Summary cards** | none (UI only) | derived | n/a | Total unique items = item count. Total stock units = sum of `stock`. Low stock alerts = count of items with `stock <= 5`. |
+| ID (table column, read-only) | `id` | number | Auto | Assigned by the API. If a simulated POST returns an id that already exists in the list, the app uses the next free id. |
+| Item name | `title` | string | Required | Trimmed, not empty, max 80 characters. |
+| Category | `category` | string | Required | Trimmed, not empty. |
+| Unit price | `price` | number | Required | Number ≥ 0, shown as USD. |
+| Stock quantity | `stock` | integer | Required | Whole number ≥ 0. |
+| Status (table column) | none (UI only) | derived | n/a | `stock ≤ 5` is LOW, `stock = 0` is OUT. Never sent to the API. |
+| Summary readout | none (UI only) | derived | n/a | Items = count; Units = sum of `stock`; Low = items with `stock ≤ 5`; Out = items with `stock = 0`. |
 
 ## Operation mapping
 
-| CRUD | UI action | HTTP request | Body | Success handling |
+| CRUD | UI action | HTTP request | Body | Result handling |
 |---|---|---|---|---|
-| Read | Page load / "Reload from API" | `GET /products` | none | Accepts a bare array or `{products:[…]}` / `{data:[…]}` / `{items:[…]}`; each record mapped with the table above. |
-| Create | "Add item" form | `POST /products` | `{title, category, price, stock}` (JSON) | Item added to the list with the returned `id`. |
-| Update | "Edit" form | `PUT /products/{id}` | full item (JSON) | List row replaced with the edited values. |
-| Update | `−` / `+` stock buttons | `PATCH /products/{id}` | `{stock: n}` only | Stock updated in the list. |
-| Delete | "Delete" + confirm prompt | `DELETE /products/{id}` | none | Row removed from the list. |
+| Read | Page load / "Reload from API" | `GET /products?limit=0` | none | Reads `products[]`. `limit=0` returns all items (default is only 30). |
+| Create | "New item" form | `POST /products/add` | `{title, category, price, stock}` | Item added to the list with the returned `id`. |
+| Update | "Edit" form | `PUT /products/{id}` | `{title, category, price, stock}` | Row updated with the edited values. |
+| Update | `−` / `+` buttons | `PATCH /products/{id}` | `{stock}` | Stock updated in the list. |
+| Delete | "Delete" + confirm | `DELETE /products/{id}` | none | Row removed. The API returns `isDeleted: true`. |
 
-Headers on every request: `Content-Type: application/json`, `Accept: application/json`.
+Headers: `Content-Type: application/json`, `Accept: application/json`.
 
 ## Simulated persistence
-
-Public APIs commonly answer 2xx to POST/PUT/PATCH/DELETE but do not store the change. The app
-therefore (1) sends the real request, (2) checks the status code, then (3) applies the change to its
-in-memory list, so the UI stays correct for the live session. A page reload re-reads the API, so
-simulated changes disappear. Items created in the session do not exist remotely, so a later
-`404` on them is treated as "applied locally".
+DummyJSON returns success for POST, PUT, PATCH and DELETE but does not store the change. The app sends
+the real request, checks the status code, then updates its in-memory list so the table stays correct.
+After a page reload the original API data returns. Items created in the session do not exist on the
+API, so a later `404` on them is treated as "applied locally".

@@ -1,9 +1,11 @@
 /**
- * StockKeeper server (zero dependencies, Node >= 18).
+ * StockKeeper server (no dependencies, Node >= 18).
  *
- * Does two jobs:
- *   1. Serves the static front-end in ./public
- *   2. Proxies /api/products[/id] to the third-party API (DummyJSON).
+ * 1. Serves the front-end files in ./public
+ * 2. Forwards /api/products[/id] to the third-party API (DummyJSON) and returns its response.
+ *    A proxy is used so the browser does not hit CORS rules when calling another website.
+ *
+ * Env vars: PORT (default 3000) | API_BASE_URL (default https://dummyjson.com/products)
  */
 const http = require('http');
 const fs = require('fs');
@@ -11,9 +13,8 @@ const path = require('path');
 
 const PORT = process.env.PORT || 3000;
 const API_BASE = (process.env.API_BASE_URL || 'https://dummyjson.com/products').replace(/\/+$/, '');
+const IS_DUMMYJSON = API_BASE.includes('dummyjson.com');
 const PUBLIC = path.join(__dirname, 'public');
-let useMock = process.env.USE_MOCK === '1';
-
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -21,76 +22,28 @@ const MIME = {
   '.json': 'application/json',
 };
 
-// Fallback demo data used only if your internet is disconnected
-const SEED = [
-  [1, 'Wireless Mouse', 'Electronics', 19.99, 42],
-  [2, 'Mechanical Keyboard', 'Electronics', 69.5, 4],
-  [3, 'USB-C Cable 1m', 'Accessories', 7.25, 120],
-  [4, '27" Monitor', 'Electronics', 189, 12],
-  [5, 'Notebook A5', 'Stationery', 2.8, 300],
-  [6, 'Gel Pens (12 pack)', 'Stationery', 5.4, 5],
-  [7, 'Desk Lamp', 'Home Office', 24.9, 18],
-  [8, 'Office Chair', 'Furniture', 129, 3],
-  [9, 'Laptop Stand', 'Accessories', 29.95, 27],
-  [10, 'Webcam 1080p', 'Electronics', 39, 0],
-  [11, 'Water Bottle', 'Home Office', 11.5, 64],
-  [12, 'Sticky Notes', 'Stationery', 1.99, 210],
-].map(([id, title, category, price, stock]) => ({ id, title, category, price, stock }));
-
-const send = (res, status, obj, src) => {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'X-Data-Source': src });
-  res.end(JSON.stringify(obj));
-};
-
-function mock(res, method, rest, rawBody) {
-  let body = {};
-  try { body = JSON.parse(rawBody || '{}'); } catch {}
-  const id = rest.slice(1);
-  const found = SEED.find((p) => String(p.id) === id);
-  if (method === 'GET' && !id) return send(res, 200, { products: SEED, total: SEED.length }, 'mock');
-  if (method === 'GET') return found ? send(res, 200, found, 'mock') : send(res, 404, { message: 'Not found' }, 'mock');
-  if (method === 'POST') return send(res, 201, { id: SEED.length + 1, ...body }, 'mock');
-  if (!found) return send(res, 404, { message: 'Not found' }, 'mock');
-  if (method === 'DELETE') return send(res, 200, { ...found, isDeleted: true }, 'mock');
-  return send(res, 200, { ...found, ...body }, 'mock');
-}
-
 async function proxy(req, res, rest, search, rawBody) {
   const isList = req.method === 'GET' && rest === '';
-  if (!useMock) {
-    try {
-      // DummyJSON uses /products/add for creating items via POST
-      const targetPath = (req.method === 'POST' && rest === '' && API_BASE.includes('dummyjson.com'))
-        ? '/add'
-        : rest;
-
-      const r = await fetch(API_BASE + targetPath + search, {
-        method: req.method,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: ['GET', 'DELETE', 'HEAD'].includes(req.method) ? undefined : rawBody,
-        signal: AbortSignal.timeout(8000),
-      });
-      const text = await r.text();
-      let usable = true;
-      if (isList) {
-        try { JSON.parse(text); } catch { usable = false; }
-        if (!r.ok) usable = false;
-      }
-      if (usable) {
-        res.writeHead(r.status, {
-          'Content-Type': r.headers.get('content-type') || 'application/json',
-          'X-Data-Source': 'api',
-        });
-        return res.end(text);
-      }
-      console.warn(`[api] list request unusable (HTTP ${r.status}); switching to demo data`);
-    } catch (e) {
-      console.warn(`[api] unreachable: ${e.message}`);
-      if (!isList) return send(res, 502, { message: 'Third-party API unreachable' }, 'api');
-    }
-    useMock = true;
+  // DummyJSON creates products with POST /products/add (not POST /products)
+  const targetPath = req.method === 'POST' && rest === '' && IS_DUMMYJSON ? '/add' : rest;
+  // DummyJSON returns only 30 products by default; limit=0 returns all of them
+  const query = isList && IS_DUMMYJSON && !search ? '?limit=0' : search;
+  try {
+    // Real HTTP call to the third-party API: same method, same JSON body
+    const r = await fetch(API_BASE + targetPath + query, {
+      method: req.method,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: ['GET', 'DELETE', 'HEAD'].includes(req.method) ? undefined : rawBody,
+      signal: AbortSignal.timeout(10000),
+    });
+    const text = await r.text();
+    res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' });
+    res.end(text);
+  } catch (e) {
+    console.warn(`[api] unreachable: ${e.message}`);
+    res.writeHead(502, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ message: 'Third-party API unreachable' }));
   }
-  mock(res, req.method, rest, rawBody);
 }
 
 http.createServer(async (req, res) => {
@@ -100,6 +53,7 @@ http.createServer(async (req, res) => {
     for await (const c of req) chunks.push(c);
     return proxy(req, res, u.pathname.slice('/api/products'.length), u.search, Buffer.concat(chunks).toString());
   }
+  // Static files, with a path-traversal guard
   let rel;
   try { rel = decodeURIComponent(u.pathname); } catch { res.writeHead(400); return res.end(); }
   const file = path.join(PUBLIC, rel === '/' ? 'index.html' : rel);
@@ -111,5 +65,5 @@ http.createServer(async (req, res) => {
   });
 }).listen(PORT, () => {
   console.log(`StockKeeper running at http://localhost:${PORT}`);
-  console.log(useMock ? 'Mode: demo data (USE_MOCK=1)' : `Upstream API: ${API_BASE}`);
+  console.log(`Third-party API: ${API_BASE}`);
 });

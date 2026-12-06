@@ -1,159 +1,180 @@
 {
   "info": {
-    "name": "StockKeeper - ITE 109 Final Project",
+    "name": "StockKeeper - DummyJSON Products API (ITE 109)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "variable": [
+    {
+      "key": "apiBase",
+      "value": "https://dummyjson.com/products"
+    },
+    {
+      "key": "id",
+      "value": "1"
+    }
+  ],
   "item": [
     {
-      "name": "1. Third-Party API (DummyJSON)",
-      "item": [
-        {
-          "name": "GET All Products",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "https://dummyjson.com/products",
-              "protocol": "https",
-              "host": ["dummyjson", "com"],
-              "path": ["products"]
-            }
+      "name": "GET All Products",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
           }
-        },
+        ],
+        "url": "{{apiBase}}?limit=0"
+      },
+      "event": [
         {
-          "name": "POST Add New Product",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Wireless Charger\",\n  \"category\": \"Accessories\",\n  \"price\": 25.99,\n  \"stock\": 15\n}"
-            },
-            "url": {
-              "raw": "https://dummyjson.com/products/add",
-              "protocol": "https",
-              "host": ["dummyjson", "com"],
-              "path": ["products", "add"]
-            }
-          }
-        },
-        {
-          "name": "PUT Update Product Stock",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Essence Mascara Lash Princess\",\n  \"price\": 9.99,\n  \"stock\": 50\n}"
-            },
-            "url": {
-              "raw": "https://dummyjson.com/products/1",
-              "protocol": "https",
-              "host": ["dummyjson", "com"],
-              "path": ["products", "1"]
-            }
-          }
-        },
-        {
-          "name": "DELETE Product",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "https://dummyjson.com/products/1",
-              "protocol": "https",
-              "host": ["dummyjson", "com"],
-              "path": ["products", "1"]
-            }
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);",
+              "pm.test('Has products array', () => pm.expect(pm.response.json().products).to.be.an('array'));"
+            ]
           }
         }
       ]
     },
     {
-      "name": "2. Localhost App (StockKeeper)",
-      "item": [
-        {
-          "name": "GET All Inventory Items",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:3000/api/products",
-              "protocol": "http",
-              "host": ["localhost"],
-              "port": "3000",
-              "path": ["api", "products"]
-            }
+      "name": "GET One Product",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
           }
-        },
+        ],
+        "url": "{{apiBase}}/{{id}}"
+      },
+      "event": [
         {
-          "name": "POST Create Inventory Item",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Mechanical Keyboard\",\n  \"category\": \"Electronics\",\n  \"price\": 69.50,\n  \"stock\": 10\n}"
-            },
-            "url": {
-              "raw": "http://localhost:3000/api/products",
-              "protocol": "http",
-              "host": ["localhost"],
-              "port": "3000",
-              "path": ["api", "products"]
-            }
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);"
+            ]
           }
-        },
-        {
-          "name": "PUT Update Inventory Item",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"stock\": 25\n}"
-            },
-            "url": {
-              "raw": "http://localhost:3000/api/products/1",
-              "protocol": "http",
-              "host": ["localhost"],
-              "port": "3000",
-              "path": ["api", "products", "1"]
-            }
+        }
+      ]
+    },
+    {
+      "name": "POST Add Product",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
           }
-        },
+        ],
+        "url": "{{apiBase}}/add",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Wireless Charger\",\n  \"category\": \"Accessories\",\n  \"price\": 25.99,\n  \"stock\": 40\n}"
+        }
+      },
+      "event": [
         {
-          "name": "DELETE Inventory Item",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:3000/api/products/1",
-              "protocol": "http",
-              "host": ["localhost"],
-              "port": "3000",
-              "path": ["api", "products", "1"]
-            }
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is one of [200, 201]', () => pm.expect([200, 201]).to.include(pm.response.code));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);",
+              "pm.test('Returns an id', () => pm.expect(pm.response.json().id).to.exist);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PUT Update Product",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{apiBase}}/{{id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Essence Mascara Lash Princess\",\n  \"category\": \"beauty\",\n  \"price\": 9.99,\n  \"stock\": 50\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PATCH Update Stock Only",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{apiBase}}/{{id}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"stock\": 4\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "DELETE Product",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{apiBase}}/{{id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
+              "pm.test('Response is JSON', () => pm.response.to.be.json);",
+              "pm.test('isDeleted is true', () => pm.expect(pm.response.json().isDeleted).to.eql(true));"
+            ]
           }
         }
       ]
