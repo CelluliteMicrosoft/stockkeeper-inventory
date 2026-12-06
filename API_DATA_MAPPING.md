@@ -1,33 +1,36 @@
-# API Data Mapping: StockKeeper ↔ DummyJSON Products API
+# API Data Mapping: StockKeeper ↔ Open Library API
 
-Base URL: `https://dummyjson.com/products`
+Base URL: `https://openlibrary.org` (cover images: `https://covers.openlibrary.org`)
+Source: Public REST APIs collection on Postman (Books → Open Library: Book, Covers, Search).
 
 ## Field mapping
 
-| Application UI field (form input / table column) | API JSON field | Data type | Required | Description / transformation |
+| Application field (table column / form input) | Open Library JSON field | Data type | Required | Description / transformation |
 |---|---|---|---|---|
-| ID (table column, read-only) | `id` | number | Auto | Assigned by the API. If a simulated POST returns an id that already exists in the list, the app uses the next free id. |
-| Item name | `title` | string | Required | Trimmed, not empty, max 80 characters. |
-| Category | `category` | string | Required | Trimmed, not empty. |
-| Unit price | `price` | number | Required | Number ≥ 0, shown as USD. |
-| Stock quantity | `stock` | integer | Required | Whole number ≥ 0. |
-| Status (table column) | none (UI only) | derived | n/a | `stock ≤ 5` is LOW, `stock = 0` is OUT. Never sent to the API. |
-| Summary readout | none (UI only) | derived | n/a | Items = count; Units = sum of `stock`; Low = items with `stock ≤ 5`; Out = items with `stock = 0`. |
+| Cover (column) | `cover_i` | number | Optional | Used to build the image URL `https://covers.openlibrary.org/b/id/{cover_i}-S.jpg`. Blank if missing. |
+| Title (column + input) | `title` | string | Required | Shown as is. Form: not empty, max 120 characters. |
+| Author (column + input) | `author_name` | array of strings | Required | First two names joined with a comma. "Unknown author" if missing. Form: text, not empty. |
+| Year (column + input) | `first_publish_year` | integer | Optional | Shown as is. Form: 3 or 4 digits, or empty. |
+| Work key (hidden) | `key` | string | Auto | Like `/works/OL27448W`. Used by the Details button to call `GET {key}.json`. |
+| Copies in stock (column + input) | none (app only) | integer | Required | Open Library has no stock number. Starts at 1 for every API result. Whole number, 0 or more. |
+| Status (column) | none (app only) | derived | n/a | `copies ≤ 1` is LOW, `copies = 0` is OUT. |
+| Description / subjects (Details panel) | `description`, `subjects` | string or `{value}`, array | Optional | `description` may be a string or an object with `value`; the app handles both. |
 
 ## Operation mapping
 
-| CRUD | UI action | HTTP request | Body | Result handling |
-|---|---|---|---|---|
-| Read | Page load / "Reload from API" | `GET /products?limit=0` | none | Reads `products[]`. `limit=0` returns all items (default is only 30). |
-| Create | "New item" form | `POST /products/add` | `{title, category, price, stock}` | Item added to the list with the returned `id`. |
-| Update | "Edit" form | `PUT /products/{id}` | `{title, category, price, stock}` | Row updated with the edited values. |
-| Update | `−` / `+` buttons | `PATCH /products/{id}` | `{stock}` | Stock updated in the list. |
-| Delete | "Delete" + confirm | `DELETE /products/{id}` | none | Row removed. The API returns `isDeleted: true`. |
+| CRUD | UI action | Request | Where it happens |
+|---|---|---|---|
+| Read | Page load / "Search" | `GET /search.json?q={query}&fields=key,title,author_name,first_publish_year,cover_i&limit=20` | Open Library API (real) |
+| Read | "Details" | `GET /works/{id}.json` | Open Library API (real) |
+| Read | Cover thumbnails | `GET https://covers.openlibrary.org/b/id/{cover_i}-S.jpg` | Open Library Covers API (real) |
+| Create | "New book" form | none | In the app only |
+| Update | "Edit" form, `−` / `+` copies | none | In the app only |
+| Delete | "Delete" + confirm | none | In the app only |
 
-Headers: `Content-Type: application/json`, `Accept: application/json`.
+Headers on API requests: `Accept: application/json` and a `User-Agent` that identifies the project.
 
-## Simulated persistence
-DummyJSON returns success for POST, PUT, PATCH and DELETE but does not store the change. The app sends
-the real request, checks the status code, then updates its in-memory list so the table stays correct.
-After a page reload the original API data returns. Items created in the session do not exist on the
-API, so a later `404` on them is treated as "applied locally".
+## Why Create, Update and Delete stay in the app
+Open Library's public API is read-only for books. Changing a record needs a logged-in account and would
+edit real public data, so the app does not send writes to it. The app keeps its own list and tells the
+user in every message that the change is saved in the app only. A new search replaces the API results but
+keeps books created in the app. "Reset" clears everything and searches again.

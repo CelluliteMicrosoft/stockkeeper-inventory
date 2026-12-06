@@ -1,30 +1,52 @@
 {
   "info": {
-    "name": "StockKeeper - DummyJSON Products API (ITE 109)",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    "name": "StockKeeper - Open Library API (ITE 109)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Open Library public API (Public REST APIs collection). Read-only: GET requests only."
   },
   "variable": [
     {
-      "key": "apiBase",
-      "value": "https://dummyjson.com/products"
+      "key": "baseUrl",
+      "value": "https://openlibrary.org"
     },
     {
-      "key": "id",
-      "value": "1"
+      "key": "coversUrl",
+      "value": "https://covers.openlibrary.org"
+    },
+    {
+      "key": "query",
+      "value": "programming"
+    },
+    {
+      "key": "workId",
+      "value": "OL27448W"
+    },
+    {
+      "key": "isbn",
+      "value": "0451526538"
+    },
+    {
+      "key": "coverId",
+      "value": "258027"
     }
   ],
   "item": [
     {
-      "name": "GET All Products",
+      "name": "Search books",
       "request": {
         "method": "GET",
         "header": [
           {
             "key": "Accept",
             "value": "application/json"
+          },
+          {
+            "key": "User-Agent",
+            "value": "StockKeeper-ITE109-student-project"
           }
         ],
-        "url": "{{apiBase}}?limit=0"
+        "url": "{{baseUrl}}/search.json?q={{query}}&fields=key,title,author_name,first_publish_year,cover_i&limit=20",
+        "description": "Used by the app for Read: the search results become the catalog."
       },
       "event": [
         {
@@ -32,54 +54,30 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
-              "pm.test('Response is JSON', () => pm.response.to.be.json);",
-              "pm.test('Has products array', () => pm.expect(pm.response.json().products).to.be.an('array'));"
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('docs is an array', () => pm.expect(pm.response.json().docs).to.be.an('array'));",
+              "pm.test('each doc has a title', () => pm.expect(pm.response.json().docs[0].title).to.be.a('string'));"
             ]
           }
         }
       ]
     },
     {
-      "name": "GET One Product",
+      "name": "Get one book (work details)",
       "request": {
         "method": "GET",
         "header": [
           {
             "key": "Accept",
             "value": "application/json"
-          }
-        ],
-        "url": "{{apiBase}}/{{id}}"
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
-              "pm.test('Response is JSON', () => pm.response.to.be.json);"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "POST Add Product",
-      "request": {
-        "method": "POST",
-        "header": [
+          },
           {
-            "key": "Content-Type",
-            "value": "application/json"
+            "key": "User-Agent",
+            "value": "StockKeeper-ITE109-student-project"
           }
         ],
-        "url": "{{apiBase}}/add",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"title\": \"Wireless Charger\",\n  \"category\": \"Accessories\",\n  \"price\": 25.99,\n  \"stock\": 40\n}"
-        }
+        "url": "{{baseUrl}}/works/{{workId}}.json",
+        "description": "Used by the Details button."
       },
       "event": [
         {
@@ -87,83 +85,29 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status is one of [200, 201]', () => pm.expect([200, 201]).to.include(pm.response.code));",
-              "pm.test('Response is JSON', () => pm.response.to.be.json);",
-              "pm.test('Returns an id', () => pm.expect(pm.response.json().id).to.exist);"
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('has a title', () => pm.expect(pm.response.json().title).to.be.a('string'));"
             ]
           }
         }
       ]
     },
     {
-      "name": "PUT Update Product",
+      "name": "Get book by ISBN (Books API)",
       "request": {
-        "method": "PUT",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": "{{apiBase}}/{{id}}",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"title\": \"Essence Mascara Lash Princess\",\n  \"category\": \"beauty\",\n  \"price\": 9.99,\n  \"stock\": 50\n}"
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
-              "pm.test('Response is JSON', () => pm.response.to.be.json);"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "PATCH Update Stock Only",
-      "request": {
-        "method": "PATCH",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "url": "{{apiBase}}/{{id}}",
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"stock\": 4\n}"
-        }
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
-              "pm.test('Response is JSON', () => pm.response.to.be.json);"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "DELETE Product",
-      "request": {
-        "method": "DELETE",
+        "method": "GET",
         "header": [
           {
             "key": "Accept",
             "value": "application/json"
+          },
+          {
+            "key": "User-Agent",
+            "value": "StockKeeper-ITE109-student-project"
           }
         ],
-        "url": "{{apiBase}}/{{id}}"
+        "url": "{{baseUrl}}/api/books?bibkeys=ISBN:{{isbn}}&format=json&jscmd=data",
+        "description": "Alternative lookup by ISBN."
       },
       "event": [
         {
@@ -171,9 +115,38 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status is one of [200]', () => pm.expect([200]).to.include(pm.response.code));",
-              "pm.test('Response is JSON', () => pm.response.to.be.json);",
-              "pm.test('isDeleted is true', () => pm.expect(pm.response.json().isDeleted).to.eql(true));"
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('returns the ISBN key', () => pm.expect(pm.response.json()).to.have.property('ISBN:' + pm.collectionVariables.get('isbn')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get cover image",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "User-Agent",
+            "value": "StockKeeper-ITE109-student-project"
+          }
+        ],
+        "url": "{{coversUrl}}/b/id/{{coverId}}-M.jpg",
+        "description": "Cover thumbnails in the table use this URL pattern (-S small, -M medium)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "pm.test('is an image', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('image'));"
             ]
           }
         }

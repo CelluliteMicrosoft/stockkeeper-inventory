@@ -1,90 +1,50 @@
 /**
- * StockKeeper front-end (vanilla JS).
+ * StockKeeper front-end (vanilla JS): book inventory on the Open Library API.
  *
- * HTTP map (all calls go to our local proxy /api/products, which forwards to the third-party API):
- *   GET    /api/products        -> read the whole catalogue on page load
- *   POST   /api/products        -> create an item          (JSON body)
- *   PUT    /api/products/{id}   -> edit item details       (JSON body, full item)
- *   PATCH  /api/products/{id}   -> quick stock +/- buttons  (JSON body, stock field only)
- *   DELETE /api/products/{id}   -> delete an item
+ * READ  (real API, via our /api/ol proxy -> https://openlibrary.org):
+ *   GET /api/ol/search.json?q=...&fields=...&limit=20   search results become the catalog
+ *   GET /api/ol/works/{id}.json                         "Details" button (one book)
+ *   https://covers.openlibrary.org/b/id/{cover_i}-S.jpg cover thumbnails (image URL, no JSON)
  *
- * Many public APIs only SIMULATE writes (they answer 2xx but store nothing). So after every
- * successful response we update our own in-memory list (`items`), which keeps the UI correct
- * for the whole live session.
+ * CREATE / UPDATE / DELETE: Open Library's public API is read-only for books, so these change
+ * the app's own list (`books`) and the app says so in its messages.
+ * "copies" is an app-only field: the API has no stock number.
  */
 'use strict';
 
-const BASE = '/api/products';
-const LOW_STOCK = 5; // stock <= 5 counts as low
+const API = '/api/ol';
+const FIELDS = 'key,title,author_name,first_publish_year,cover_i'; // only the fields we need
+const DEFAULT_QUERY = 'programming';
+const LOW_COPIES = 1; // 1 copy or fewer counts as low
 
-/* ---------- DATA MAPPING: app field <-> DummyJSON field ----------
- * name -> title | category -> category | price -> price | stock -> stock
- * If the API ever uses other names, change only this table. */
-const FIELD_MAP = {
-  name:     ['title'],
-  category: ['category'],
-  price:    ['price'],
-  stock:    ['stock'],
-};
-const writeKeys = { name: 'title', category: 'category', price: 'price', stock: 'stock' };
-
-const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
-function setPath(o, p, v) {
-  const ks = p.split('.');
-  let c = o;
-  ks.slice(0, -1).forEach((k) => { c = c[k] ??= {}; });
-  c[ks[ks.length - 1]] = v;
-}
-
-/** Find which API key holds each field (so POST/PUT use the API's own names). */
-function detectKeys(sample) {
-  for (const field of Object.keys(FIELD_MAP)) {
-    const hit = FIELD_MAP[field].find((k) => getPath(sample, k) != null);
-    if (hit) writeKeys[field] = hit;
-  }
-}
-
-/** API record -> app item. Missing/odd values are coerced to safe defaults. */
-function fromApi(raw, i) {
-  const pick = (f) => { for (const k of FIELD_MAP[f]) { const v = getPath(raw, k); if (v != null) return v; } };
-  let cat = pick('category');
-  if (cat && typeof cat === 'object') cat = cat.name || cat.slug || 'Uncategorized'; // e.g. {slug,name,url}
+/* ---------- DATA MAPPING: Open Library field -> app field ----------
+ *  key                 -> key      (work id like "/works/OL27448W", used for Details)
+ *  title               -> title
+ *  author_name[]       -> author   (first two names joined)
+ *  first_publish_year  -> year
+ *  cover_i             -> cover    (id used to build the cover image URL)
+ *  (none)              -> copies   (app-only stock count, starts at 1)  */
+function fromApi(doc, i) {
   return {
-    id: raw.id ?? i + 1,
-    name: String(pick('name') ?? '(unnamed)'),
-    category: String(cat ?? 'Uncategorized'),
-    price: Number(pick('price')) || 0,
-    stock: Math.max(0, Math.trunc(Number(pick('stock'))) || 0),
+    id: doc.key || `ol-${i}`,
+    key: doc.key || null,
+    title: doc.title || '(untitled)',
+    author: (doc.author_name || []).slice(0, 2).join(', ') || 'Unknown author',
+    year: doc.first_publish_year ?? null,
+    cover: doc.cover_i ?? null,
+    copies: 1,
+    source: 'api',
   };
 }
 
-/** App item -> JSON body for POST / PUT. */
-function toApi(item) {
-  const body = {};
-  for (const f of Object.keys(writeKeys)) setPath(body, writeKeys[f], item[f]);
-  return body;
-}
-
-/** Accept a bare array or an envelope like {products:[...]}, {data:[...]}, {items:[...]}. */
-function extractList(data) {
-  if (Array.isArray(data)) return data;
-  if (data && typeof data === 'object') {
-    for (const k of ['products', 'data', 'items', 'results']) if (Array.isArray(data[k])) return data[k];
-    const any = Object.values(data).find(Array.isArray);
-    if (any) return any;
-  }
-  throw new Error('API response did not contain a product list.');
-}
-
 /* ---------- state + helpers ---------- */
-let items = [];
+let books = [];
 let editingId = null;
 let statusFilter = ''; // '', 'low' or 'out'
+let localCount = 0;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const nextId = () => items.reduce((m, i) => Math.max(m, Number(i.id) || 0), 0) + 1;
-const find = (id) => items.find((i) => String(i.id) === String(id));
+const find = (id) => books.find((b) => b.id === id);
 
 function toast(msg, kind = 'info') {
   const t = document.createElement('div');
@@ -94,7 +54,7 @@ function toast(msg, kind = 'info') {
   setTimeout(() => t.remove(), 4500);
 }
 
-let pending = 0; // number of in-flight requests drives the loading bar
+let pending = 0; // in-flight requests drive the loading bar
 const busy = (d) => { pending += d; $('loadbar').hidden = pending === 0; };
 
 function setSource(ok) {
@@ -107,222 +67,193 @@ class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
 
-/** One place that talks HTTP. Throws ApiError on network failure or non-2xx status. */
-async function api(method, path = '', body) {
+/** One place that talks HTTP (GET only). Throws ApiError on failure or non-2xx status. */
+async function api(path) {
   busy(1);
   try {
     let res;
     try {
-      res = await fetch(BASE + path, {
-        method,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, // JSON headers
-        body: body ? JSON.stringify(body) : undefined,
-      });
+      res = await fetch(API + path, { headers: { Accept: 'application/json' } });
     } catch {
       throw new ApiError('Cannot reach the local server. Is "npm start" running?', 0);
     }
-    const text = await res.text();
-    if (res.status === 502) throw new ApiError('Cannot reach the third-party API. Check your internet connection.', 502);
-    if (!res.ok) throw new ApiError(`${method} failed: API responded ${res.status} ${res.statusText}`.trim(), res.status);
-    try { return text ? JSON.parse(text) : null; } catch { return null; }
+    if (res.status === 502) throw new ApiError('Cannot reach Open Library. Check your internet connection.', 502);
+    if (res.status === 429) throw new ApiError('Open Library says too many requests. Wait a moment and try again.', 429);
+    if (!res.ok) throw new ApiError(`GET failed: Open Library responded ${res.status} ${res.statusText}`.trim(), res.status);
+    return await res.json();
   } finally {
     busy(-1);
   }
 }
 
-/** Write call that tolerates simulated APIs: items created this session do not exist remotely,
- *  so a 404 on them is expected and is applied locally instead of shown as a failure. */
-async function write(method, path, body, item) {
-  try {
-    return await api(method, path, body);
-  } catch (e) {
-    if (e.status === 404 && item && item._local) {
-      toast('API does not store items created this session. Change applied locally.', 'info');
-      return null;
-    }
-    throw e;
-  }
-}
-
-/* ---------- CRUD operations ---------- */
-async function loadItems() {
-  // Skeleton rows instead of a spinner in the middle of the table
+/* ---------- READ (real API) ---------- */
+async function searchBooks(q) {
   $('rows').innerHTML = Array(6).fill('<tr>' + '<td><span class="sk"></span></td>'.repeat(7) + '</tr>').join('');
   try {
-    const list = extractList(await api('GET'));
-    if (list[0]) detectKeys(list[0]);
-    items = list.map(fromApi);
+    const data = await api(`/search.json?q=${encodeURIComponent(q)}&fields=${FIELDS}&limit=20`);
+    // Books added here stay; the old API results are replaced by the new ones
+    books = [...books.filter((b) => b.source === 'local'), ...(data.docs || []).map(fromApi)];
     setSource(true);
-    toast(`Loaded ${items.length} items.`, 'ok');
+    toast(`Found ${data.numFound ?? books.length} books for "${q}". Showing ${(data.docs || []).length}.`, 'ok');
   } catch (e) {
-    items = [];
     setSource(false);
     toast(e.message, 'err');
   }
   render();
 }
 
-async function createItem(v) {
-  const created = await api('POST', '', toApi(v)); // 201 + {id,...} on most APIs
-  let id = created && created.id;
-  // Simulated APIs often return an id that already exists; keep ours unique.
-  if (id == null || find(id)) id = nextId();
-  items.push({ ...v, id, _local: true });
-  toast(`Added "${v.name}".`, 'ok');
-}
-
-async function updateItem(id, v) {
-  const item = find(id);
-  await write('PUT', `/${encodeURIComponent(id)}`, toApi(v), item);
-  Object.assign(item, v);
-  toast(`Updated "${v.name}".`, 'ok');
-}
-
-async function adjustStock(id, delta) {
-  const item = find(id);
-  const stock = Math.max(0, item.stock + delta);
-  if (stock === item.stock) return;
-  const body = {};
-  setPath(body, writeKeys.stock, stock); // PATCH sends only the changed field
+async function showDetails(id) {
+  const b = find(id);
+  const box = $('details');
   try {
-    await write('PATCH', `/${encodeURIComponent(id)}`, body, item);
-    item.stock = stock;
-    toast(`${item.name}: stock now ${stock}.`, 'ok');
-  } catch (e) { toast(e.message, 'err'); }
+    const w = await api(`${b.key}.json`); // GET /works/{id}.json
+    const desc = typeof w.description === 'string' ? w.description : (w.description && w.description.value) || 'No description available.';
+    const subjects = (w.subjects || []).slice(0, 6).join(', ');
+    box.innerHTML = `<div class="details-head"><h2>${esc(w.title || b.title)}</h2><button type="button" class="btn sm" id="btnCloseDetails">Close</button></div>
+      <div class="details-body">${b.cover ? `<img alt="Cover of ${esc(b.title)}" src="https://covers.openlibrary.org/b/id/${b.cover}-M.jpg">` : ''}
+      <div><p>${esc(desc.slice(0, 700))}${desc.length > 700 ? '…' : ''}</p>
+      ${subjects ? `<p class="small">Subjects: ${esc(subjects)}</p>` : ''}
+      ${w.first_publish_date ? `<p class="small">First published: ${esc(w.first_publish_date)}</p>` : ''}</div></div>`;
+    box.hidden = false;
+    $('btnCloseDetails').addEventListener('click', () => { box.hidden = true; });
+    box.scrollIntoView({ block: 'nearest' });
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+/* ---------- CREATE / UPDATE / DELETE (in the app) ---------- */
+function createBook(v) {
+  books.unshift({ id: `local-${++localCount}`, key: null, cover: null, source: 'local', ...v });
+  toast(`Added "${v.title}". Saved in this app only (Open Library is read-only).`, 'ok');
+}
+function updateBook(id, v) {
+  Object.assign(find(id), v);
+  toast(`Updated "${v.title}". Saved in this app only.`, 'ok');
+}
+function adjustCopies(id, delta) {
+  const b = find(id);
+  b.copies = Math.max(0, b.copies + delta);
+  toast(`${b.title}: ${b.copies} ${b.copies === 1 ? 'copy' : 'copies'} in stock.`, 'ok');
   render();
 }
-
-async function deleteItem(id) {
-  const item = find(id);
-  if (!confirm(`Delete "${item.name}" from inventory? This cannot be undone.`)) return;
-  try {
-    await write('DELETE', `/${encodeURIComponent(id)}`, undefined, item);
-    items = items.filter((i) => i !== item);
-    toast(`Deleted "${item.name}".`, 'ok');
-  } catch (e) { toast(e.message, 'err'); }
+function deleteBook(id) {
+  const b = find(id);
+  if (!confirm(`Delete "${b.title}" from the inventory? This cannot be undone.`)) return;
+  books = books.filter((x) => x !== b);
+  toast(`Deleted "${b.title}" from this app.`, 'ok');
   render();
 }
 
 /* ---------- rendering ---------- */
-function render() {
-  const q = $('search').value.trim().toLowerCase();
-  const cat = $('catFilter').value;
-
-  // Category dropdown + form suggestions, rebuilt from current items
-  const cats = [...new Set(items.map((i) => i.category))].sort();
-  $('catFilter').innerHTML = '<option value="">All categories</option>' + cats.map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('');
-  $('catList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
-
-  // Summary cards
-  // Readout strip: Low includes out-of-stock items (stock <= 5), Out is the stock = 0 subset
-  $('sumItems').textContent = items.length;
-  $('sumUnits').textContent = items.reduce((s, i) => s + i.stock, 0).toLocaleString();
-  $('sumLow').textContent = items.filter((i) => i.stock <= LOW_STOCK).length;
-  $('sumOut').textContent = items.filter((i) => i.stock === 0).length;
-  document.querySelectorAll('.stat[data-status]').forEach((b) => {
-    const on = b.dataset.status === statusFilter;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', on);
-  });
-
-  const shown = items.filter((i) =>
-    (!cat || i.category === cat) &&
-    (!q || `${i.name} ${i.category}`.toLowerCase().includes(q)) &&
-    (statusFilter === 'low' ? i.stock <= LOW_STOCK : statusFilter === 'out' ? i.stock === 0 : true));
-  const empty = items.length ? 'No items match the current filters. Clear the search or pick "Items" above.' : 'No items yet. Use "New item" to add the first one.';
-  $('rows').innerHTML = shown.length ? shown.map(row).join('') : `<tr><td colspan="7" class="msg">${empty}</td></tr>`;
-}
-
 const ICON_MINUS = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ICON_PLUS = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8h10M8 3v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
-function row(i) {
-  const tag = i.stock === 0 ? '<span class="tag out">OUT</span>' : i.stock <= LOW_STOCK ? '<span class="tag low">LOW</span>' : '<span class="tag ok">OK</span>';
-  const id = esc(i.id);
-  return `<tr class="${i.stock === 0 ? 'is-out' : ''}">
-    <td class="id">${id}</td><td>${esc(i.name)}</td><td>${esc(i.category)}</td>
-    <td class="num">${money.format(i.price)}</td>
+function render() {
+  $('sumItems').textContent = books.length;
+  $('sumUnits').textContent = books.reduce((s, b) => s + b.copies, 0).toLocaleString();
+  $('sumLow').textContent = books.filter((b) => b.copies <= LOW_COPIES).length;
+  $('sumOut').textContent = books.filter((b) => b.copies === 0).length;
+  document.querySelectorAll('.stat[data-status]').forEach((btn) => {
+    const on = btn.dataset.status === statusFilter;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on);
+  });
+  const shown = books.filter((b) => statusFilter === 'low' ? b.copies <= LOW_COPIES : statusFilter === 'out' ? b.copies === 0 : true);
+  const empty = books.length ? 'No books match this filter. Pick "Titles" above to clear it.' : 'No books yet. Search Open Library or use "New book".';
+  $('rows').innerHTML = shown.length ? shown.map(row).join('') : `<tr><td colspan="7" class="msg">${empty}</td></tr>`;
+}
+
+function row(b) {
+  const tag = b.copies === 0 ? '<span class="tag out">OUT</span>' : b.copies <= LOW_COPIES ? '<span class="tag low">LOW</span>' : '<span class="tag ok">OK</span>';
+  const id = esc(b.id);
+  const cover = b.cover ? `<img class="cover" loading="lazy" alt="" src="https://covers.openlibrary.org/b/id/${b.cover}-S.jpg" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'cover'}))">` : '<span class="cover"></span>';
+  return `<tr class="${b.copies === 0 ? 'is-out' : ''}">
+    <td>${cover}</td>
+    <td class="title">${esc(b.title)}${b.source === 'local' ? '<span class="tag local">LOCAL</span>' : ''}</td>
+    <td>${esc(b.author)}</td>
+    <td class="num">${b.year ?? ''}</td>
     <td class="num"><span class="qty">
-      <button class="btn sm icon" data-act="dec" data-id="${id}" aria-label="Deduct 1 from ${esc(i.name)}">${ICON_MINUS}</button>
-      <b>${i.stock}</b>
-      <button class="btn sm icon" data-act="inc" data-id="${id}" aria-label="Add 1 to ${esc(i.name)}">${ICON_PLUS}</button></span></td>
+      <button class="btn sm icon" data-act="dec" data-id="${id}" aria-label="Remove 1 copy of ${esc(b.title)}">${ICON_MINUS}</button>
+      <b>${b.copies}</b>
+      <button class="btn sm icon" data-act="inc" data-id="${id}" aria-label="Add 1 copy of ${esc(b.title)}">${ICON_PLUS}</button></span></td>
     <td>${tag}</td>
     <td><span class="row-actions">
+      ${b.key ? `<button class="btn sm" data-act="details" data-id="${id}">Details</button>` : ''}
       <button class="btn sm" data-act="edit" data-id="${id}">Edit</button>
       <button class="btn sm danger" data-act="del" data-id="${id}">Delete</button></span></td>
   </tr>`;
 }
 
 /* ---------- form + validation ---------- */
-const form = $('form'); // inline panel above the table (no modal)
+const form = $('form');
+const FIELDS_FORM = ['title', 'author', 'year', 'copies'];
 
 function openForm(id) {
   editingId = id ?? null;
-  const item = id == null ? { name: '', category: '', price: '', stock: '' } : find(id);
-  $('formTitle').textContent = id == null ? 'New item' : `Edit item ${id}`;
-  for (const f of ['name', 'category', 'price', 'stock']) form.elements[f].value = item[f];
+  const b = id == null ? { title: '', author: '', year: '', copies: 1 } : find(id);
+  $('formTitle').textContent = id == null ? 'New book' : 'Edit book';
+  for (const f of FIELDS_FORM) form.elements[f].value = b[f] ?? '';
   showErrors({});
   form.hidden = false;
-  form.elements.name.focus();
+  form.elements.title.focus();
   form.scrollIntoView({ block: 'nearest' });
 }
 
 function validate(raw) {
   const errors = {};
-  const name = raw.name.trim(), category = raw.category.trim();
-  if (!name) errors.name = 'Item name is required.';
-  if (!category) errors.category = 'Category is required.';
-  if (raw.price.trim() === '' || !Number.isFinite(Number(raw.price)) || Number(raw.price) < 0) errors.price = 'Enter a price of 0 or more.';
-  if (!/^\d+$/.test(raw.stock.trim())) errors.stock = 'Stock must be a whole number, 0 or more.';
-  return { errors, values: { name, category, price: Number(raw.price), stock: Number(raw.stock) } };
+  const title = raw.title.trim(), author = raw.author.trim(), year = raw.year.trim();
+  if (!title) errors.title = 'Title is required.';
+  if (!author) errors.author = 'Author is required.';
+  if (year !== '' && (!/^\d{3,4}$/.test(year) || Number(year) > new Date().getFullYear() + 1)) errors.year = 'Enter a year like 1999, or leave it empty.';
+  if (!/^\d+$/.test(raw.copies.trim())) errors.copies = 'Copies must be a whole number, 0 or more.';
+  return { errors, values: { title, author, year: year === '' ? null : Number(year), copies: Number(raw.copies) } };
 }
 
 function showErrors(errors) {
-  for (const f of ['name', 'category', 'price', 'stock']) {
+  for (const f of FIELDS_FORM) {
     $(`err-${f}`).textContent = errors[f] || '';
     form.elements[f].setAttribute('aria-invalid', errors[f] ? 'true' : 'false');
   }
 }
 
-form.addEventListener('submit', async (ev) => {
+form.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const { errors, values } = validate(Object.fromEntries(new FormData(form)));
   showErrors(errors);
   if (Object.keys(errors).length) { form.querySelector('[aria-invalid="true"]').focus(); return; }
-  $('btnSave').disabled = true;
-  try {
-    if (editingId == null) await createItem(values); else await updateItem(editingId, values);
-    form.hidden = true;
-    render();
-  } catch (e) {
-    toast(e.message, 'err'); // form stays open so the user can retry
-  } finally {
-    $('btnSave').disabled = false;
-  }
+  if (editingId == null) createBook(values); else updateBook(editingId, values);
+  form.hidden = true;
+  render();
 });
 
 /* ---------- wiring ---------- */
 $('btnAdd').addEventListener('click', () => openForm());
 $('btnCancel').addEventListener('click', () => { form.hidden = true; });
-$('btnReload').addEventListener('click', loadItems);
-$('search').addEventListener('input', render);
-$('catFilter').addEventListener('change', render);
+$('searchForm').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const q = $('search').value.trim();
+  if (q) searchBooks(q);
+  else toast('Type a title, author or subject to search.', 'info');
+});
+$('btnReload').addEventListener('click', () => { $('search').value = ''; books = []; searchBooks(DEFAULT_QUERY); });
 document.querySelectorAll('.stat[data-status]').forEach((b) => b.addEventListener('click', () => {
-  statusFilter = statusFilter === b.dataset.status ? '' : b.dataset.status; // click again to clear
+  statusFilter = statusFilter === b.dataset.status ? '' : b.dataset.status;
   render();
 }));
-document.addEventListener('keydown', (ev) => {
-  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
-  if (ev.key === '/' && !typing) { ev.preventDefault(); $('search').focus(); }
-  if (ev.key === 'Escape' && !form.hidden) form.hidden = true;
-});
 $('rows').addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-act]');
   if (!b) return;
   const { act, id } = b.dataset;
   if (act === 'edit') openForm(id);
-  else if (act === 'del') deleteItem(id);
-  else adjustStock(id, act === 'inc' ? 1 : -1);
+  else if (act === 'del') deleteBook(id);
+  else if (act === 'details') showDetails(id);
+  else adjustCopies(id, act === 'inc' ? 1 : -1);
+});
+document.addEventListener('keydown', (ev) => {
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (ev.key === '/' && !typing) { ev.preventDefault(); $('search').focus(); }
+  if (ev.key === 'Escape' && !form.hidden) form.hidden = true;
 });
 
-loadItems();
+searchBooks(DEFAULT_QUERY);
