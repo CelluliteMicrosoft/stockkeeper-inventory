@@ -1,6 +1,6 @@
 # StockKeeper: Inventory & Stock Management (ITE 109 Final Project)
 
-A CRUD web app (Node.js + HTML/CSS/JavaScript) that runs on `localhost` and uses the
+A CRUD web app (Node.js + Express + HTML/CSS/JavaScript) that runs on `localhost` and uses the
 **DummyJSON Products API** (https://dummyjson.com/products) for all its data.
 
 ## Requirements
@@ -9,15 +9,16 @@ A CRUD web app (Node.js + HTML/CSS/JavaScript) that runs on `localhost` and uses
 
 ## Run on localhost
 ```bash
+npm install     # first time only: installs Express
 npm start
 ```
-Open **http://localhost:3000**. No `npm install` is needed. The header shows **API CONNECTED** when the data loaded from the API.
+Open **http://localhost:3000**. The header shows **API CONNECTED** when the data loaded from the API.
 
 Optional: `PORT=4000 npm start` (Mac/Linux) or `$env:PORT=4000; npm start` (PowerShell) to change the port.
 
 ## Files
 ```
-server.js           serves the page and forwards /api/products requests to DummyJSON
+server.js           Express server: serves the page and forwards /api/products requests to DummyJSON
 public/index.html   page layout, summary readout, table, add/edit form
 public/app.js       CRUD calls, validation, field mapping, rendering
 public/style.css    styles

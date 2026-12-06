@@ -3,7 +3,14 @@
   "version": "1.0.0",
   "description": "ITE 109 final project: Inventory & Stock Management CRUD app consuming a third-party REST API",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
-  "license": "MIT"
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.22.3"
+  }
 }
